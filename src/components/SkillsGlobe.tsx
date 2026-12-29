@@ -126,17 +126,96 @@ interface SpherePoint {
   z: number;
 }
 
-const BASE_POINTS: SpherePoint[] = allSkillsList.map((_, i) => {
-  const n = allSkillsList.length;
-  const y = 1 - ((i + 0.5) / n) * 2;
-  const r = Math.sqrt(Math.max(0, 1 - y * y));
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-  const theta = goldenAngle * i;
+interface OrbitConfig {
+  id: number;
+  radiusScale: number;
+  speed: number;
+  cosInc: number;
+  sinInc: number;
+  cosRoll: number;
+  sinRoll: number;
+  color: string;
+  categories: string[];
+}
+
+const makeOrbit = (
+  id: number,
+  radiusScale: number,
+  speed: number,
+  incDeg: number,
+  rollDeg: number,
+  color: string,
+  categories: string[]
+): OrbitConfig => {
+  const inc = (incDeg * Math.PI) / 180;
+  const roll = (rollDeg * Math.PI) / 180;
   return {
-    x: Math.cos(theta) * r,
-    y,
-    z: Math.sin(theta) * r,
+    id,
+    radiusScale,
+    speed,
+    cosInc: Math.cos(inc),
+    sinInc: Math.sin(inc),
+    cosRoll: Math.cos(roll),
+    sinRoll: Math.sin(roll),
+    color,
+    categories,
   };
+};
+
+// 3 concentric tilted planetary rings orbiting the center "WEB" core
+const ORBITS: OrbitConfig[] = [
+  makeOrbit(0, 0.54, 0.0085, 5, -4, "#38BDF8", ["Frontend Development"]),
+  makeOrbit(1, 0.77, 0.0054, -4, 5, "#818CF8", ["Programming Languages", "API & Web Architecture"]),
+  makeOrbit(2, 1.0, 0.0036, 4, -3, "#34D399", ["Backend & Databases"]),
+];
+
+function getOrbitIndexForCategory(category: string): number {
+  const found = ORBITS.find((o) => o.categories.includes(category));
+  return found ? found.id : 1;
+}
+
+interface PlanetPlacement {
+  orbitIndex: number;
+  baseAngle: number;
+}
+
+const PLANET_PLACEMENTS: PlanetPlacement[] = (() => {
+  const groups: number[][] = [[], [], []];
+  allSkillsList.forEach((skill, idx) => {
+    groups[getOrbitIndexForCategory(skill.category)].push(idx);
+  });
+
+  const placements: PlanetPlacement[] = new Array(allSkillsList.length);
+  groups.forEach((indices, orbitIndex) => {
+    const count = indices.length || 1;
+    const phaseShift = orbitIndex * 0.65;
+    indices.forEach((skillIdx, pos) => {
+      placements[skillIdx] = {
+        orbitIndex,
+        baseAngle: phaseShift + (pos / count) * Math.PI * 2,
+      };
+    });
+  });
+  return placements;
+})();
+
+function sampleOrbitPoint(orbit: OrbitConfig, theta: number): SpherePoint {
+  const bx = Math.cos(theta) * orbit.radiusScale;
+  const bz = Math.sin(theta) * orbit.radiusScale;
+  const y1 = -bz * orbit.sinInc;
+  const z1 = bz * orbit.cosInc;
+  const x2 = bx * orbit.cosRoll - y1 * orbit.sinRoll;
+  const y2 = bx * orbit.sinRoll + y1 * orbit.cosRoll;
+  return { x: x2, y: y2, z: z1 };
+}
+
+// Deterministic background starfield motes
+const STARS = Array.from({ length: 42 }, (_, i) => {
+  const a = ((i * 73 + 19) % 100) / 100;
+  const b = ((i * 41 + 37) % 100) / 100;
+  const r = 0.7 + (i % 3) * 0.45;
+  const phase = (i * 1.37) % (Math.PI * 2);
+  return { x: a, y: b, r, phase };
 });
 
 // Precompute short labels so orbiting badges remain compact and airy
@@ -158,9 +237,6 @@ const CATEGORY_SHORT: Record<string, string> = {
   "Backend & Databases": "Backend",
   "API & Web Architecture": "API & UI",
 };
-
-const LATITUDES = [-60, -30, 0, 30, 60].map((d) => (d * Math.PI) / 180);
-const LONGITUDES = [0, 30, 60, 90, 120, 150].map((d) => (d * Math.PI) / 180);
 
 function projectPoint(
   x: number,
@@ -230,12 +306,13 @@ export default function SkillsGlobe() {
   }, [isPaused]);
 
   const rotationRef = useRef({
-    angleX: 0.24,
-    angleY: 0.3,
+    angleX: 0.56,
+    angleY: -0.18,
     vx: 0,
     vy: 0,
-    orbitPhase: 0,
-    radius: 172,
+    time: 0,
+    orbitAngles: [0, 0, 0],
+    radius: 196,
     size: 460,
     isPointerDown: false,
     isDragging: false,
@@ -265,7 +342,7 @@ export default function SkillsGlobe() {
       if (!width) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       rotationRef.current.size = width;
-      rotationRef.current.radius = Math.min(182, Math.max(114, width * 0.385));
+      rotationRef.current.radius = Math.min(186, Math.max(108, width * 0.395));
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(width * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -275,8 +352,8 @@ export default function SkillsGlobe() {
     const ro = new ResizeObserver(updateSize);
     ro.observe(stage);
 
-    const drawRing3D = (
-      sampleFn: (t: number) => SpherePoint,
+    const drawOrbitRing = (
+      orbit: OrbitConfig,
       cosY: number,
       sinY: number,
       cosX: number,
@@ -284,18 +361,23 @@ export default function SkillsGlobe() {
       radius: number,
       cx: number,
       cy: number,
-      frontColor: string,
-      backColor: string,
-      lineWidth: number,
-      steps = 64
+      highlighted: boolean,
+      dimmed: boolean
     ) => {
-      ctx.lineWidth = lineWidth;
-      let prev = sampleFn(0);
+      const steps = 96;
+      const frontAlpha = highlighted ? 0.58 : dimmed ? 0.08 : 0.28;
+      const backAlpha = highlighted ? 0.22 : dimmed ? 0.03 : 0.1;
+      const lineWidth = highlighted ? 1.5 : 1;
+      const frontColor = hexToRgba(orbit.color, frontAlpha);
+      const backColor = hexToRgba(orbit.color, backAlpha);
+
+      let prev = sampleOrbitPoint(orbit, 0);
       let pp = projectPoint(prev.x, prev.y, prev.z, cosY, sinY, cosX, sinX, radius, cx, cy);
+      ctx.lineWidth = lineWidth;
 
       for (let s = 1; s <= steps; s++) {
         const t = (s / steps) * Math.PI * 2;
-        const curr = sampleFn(t);
+        const curr = sampleOrbitPoint(orbit, t);
         const cp = projectPoint(curr.x, curr.y, curr.z, cosY, sinY, cosX, sinX, radius, cx, cy);
         const avgZ = (pp.z2 + cp.z2) * 0.5;
         ctx.beginPath();
@@ -309,7 +391,7 @@ export default function SkillsGlobe() {
     };
 
     const renderFrame = () => {
-      const { angleX, angleY, radius, size, orbitPhase } = rotationRef.current;
+      const { angleX, angleY, radius, size, orbitAngles, time } = rotationRef.current;
       const { activeId, activeCategory, activeColor, filterCategory } = uiRef.current;
       const cx = size * 0.5;
       const cy = size * 0.5;
@@ -320,139 +402,62 @@ export default function SkillsGlobe() {
 
       ctx.clearRect(0, 0, size, size);
 
-      // Soft outer atmospheric halo
-      const haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.7, cx, cy, radius * 1.24);
-      haloGrad.addColorStop(0, "rgba(99, 102, 241, 0.14)");
-      haloGrad.addColorStop(0.55, "rgba(56, 189, 248, 0.06)");
-      haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-      ctx.fillStyle = haloGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.24, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Deep glassy sphere body
-      const sphereGrad = ctx.createRadialGradient(
-        cx - radius * 0.34,
-        cy - radius * 0.36,
-        radius * 0.08,
-        cx,
-        cy,
-        radius * 1.02
-      );
-      sphereGrad.addColorStop(0, "rgba(99, 102, 241, 0.18)");
-      sphereGrad.addColorStop(0.45, "rgba(15, 23, 42, 0.56)");
-      sphereGrad.addColorStop(0.85, "rgba(9, 13, 24, 0.78)");
-      sphereGrad.addColorStop(1, "rgba(56, 189, 248, 0.2)");
-      ctx.fillStyle = sphereGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 0.99, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Crisp 3D latitude parallels (equator brighter)
-      for (const lat of LATITUDES) {
-        const yVal = Math.sin(lat);
-        const rVal = Math.cos(lat);
-        const isEquator = lat === 0;
-        drawRing3D(
-          (t) => ({ x: Math.cos(t) * rVal, y: yVal, z: Math.sin(t) * rVal }),
-          cosY,
-          sinY,
-          cosX,
-          sinX,
-          radius,
-          cx,
-          cy,
-          isEquator ? "rgba(125, 211, 252, 0.22)" : "rgba(148, 163, 184, 0.1)",
-          isEquator ? "rgba(99, 102, 241, 0.09)" : "rgba(148, 163, 184, 0.04)",
-          isEquator ? 1.15 : 0.75,
-          56
-        );
-      }
-
-      // Crisp 3D longitude meridians
-      for (const lon of LONGITUDES) {
-        const cosL = Math.cos(lon);
-        const sinL = Math.sin(lon);
-        drawRing3D(
-          (t) => {
-            const c = Math.cos(t);
-            return { x: c * cosL, y: Math.sin(t), z: c * sinL };
-          },
-          cosY,
-          sinY,
-          cosX,
-          sinX,
-          radius,
-          cx,
-          cy,
-          "rgba(129, 140, 248, 0.12)",
-          "rgba(129, 140, 248, 0.04)",
-          0.75,
-          56
-        );
-      }
-
-      // Subtle tilted satellite orbital ring with moving beacon
-      const tilt = 0.42;
-      const cosT = Math.cos(tilt);
-      const sinT = Math.sin(tilt);
-      const orbitScale = 1.14;
-      const orbitSample = (t: number): SpherePoint => {
-        const x = Math.cos(t) * orbitScale;
-        const y0 = 0;
-        const z0 = Math.sin(t) * orbitScale;
-        return {
-          x: x * cosT - y0 * sinT,
-          y: x * sinT + y0 * cosT,
-          z: z0,
-        };
-      };
-      drawRing3D(
-        orbitSample,
-        cosY * 0.85,
-        sinY * 0.85,
-        cosX,
-        sinX,
-        radius,
-        cx,
-        cy,
-        "rgba(56, 189, 248, 0.34)",
-        "rgba(99, 102, 241, 0.1)",
-        1,
-        72
-      );
-
-      // Orbiting beacon dot
-      const beacon = orbitSample(orbitPhase);
-      const bp = projectPoint(
-        beacon.x,
-        beacon.y,
-        beacon.z,
-        cosY * 0.85,
-        sinY * 0.85,
-        cosX,
-        sinX,
-        radius,
-        cx,
-        cy
-      );
-      if (bp.depth > 0.25) {
-        const glow = ctx.createRadialGradient(bp.sx, bp.sy, 0, bp.sx, bp.sy, 10);
-        glow.addColorStop(0, "rgba(186, 230, 253, 0.95)");
-        glow.addColorStop(0.4, "rgba(56, 189, 248, 0.5)");
-        glow.addColorStop(1, "rgba(56, 189, 248, 0)");
-        ctx.fillStyle = glow;
+      // Subtle twinkling starfield backdrop
+      for (const star of STARS) {
+        const alpha = 0.14 + 0.16 * (0.5 + 0.5 * Math.sin(time * 0.03 + star.phase));
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(bp.sx, bp.sy, 10, 0, Math.PI * 2);
+        ctx.arc(star.x * size, star.y * size, star.r, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Project all skill points once
-      const projected = BASE_POINTS.map((p) =>
-        projectPoint(p.x, p.y, p.z, cosY, sinY, cosX, sinX, radius, cx, cy)
-      );
+      // Soft cosmic corona halo radiating from center "WEB" sun
+      const coronaGrad = ctx.createRadialGradient(cx, cy, radius * 0.08, cx, cy, radius * 0.92);
+      coronaGrad.addColorStop(0, "rgba(56, 189, 248, 0.24)");
+      coronaGrad.addColorStop(0.28, "rgba(99, 102, 241, 0.16)");
+      coronaGrad.addColorStop(0.6, "rgba(168, 85, 247, 0.05)");
+      coronaGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = coronaGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 0.92, 0, Math.PI * 2);
+      ctx.fill();
 
-      // Glowing constellation lines connecting skills in the same category as the active skill
+      // Determine highlighted orbit
+      const activeOrbitIndex = getOrbitIndexForCategory(activeCategory);
+      const filterOrbitIndex =
+        filterCategory === "All" ? null : getOrbitIndexForCategory(filterCategory);
+
+      // Draw all 3 concentric 3D planetary orbital tracks
+      for (const orbit of ORBITS) {
+        const isHighlighted =
+          filterOrbitIndex !== null
+            ? orbit.id === filterOrbitIndex
+            : orbit.id === activeOrbitIndex;
+        const isDimmed = filterOrbitIndex !== null && orbit.id !== filterOrbitIndex;
+        drawOrbitRing(
+          orbit,
+          cosY,
+          sinY,
+          cosX,
+          sinX,
+          radius,
+          cx,
+          cy,
+          isHighlighted,
+          isDimmed
+        );
+      }
+
+      // Project every skill planet along its own orbit
+      const projected = allSkillsList.map((_, i) => {
+        const { orbitIndex, baseAngle } = PLANET_PLACEMENTS[i];
+        const orbit = ORBITS[orbitIndex];
+        const theta = baseAngle + orbitAngles[orbitIndex];
+        const pt3 = sampleOrbitPoint(orbit, theta);
+        return projectPoint(pt3.x, pt3.y, pt3.z, cosY, sinY, cosX, sinX, radius, cx, cy);
+      });
+
+      // Subtle glowing tether beam from center "WEB" Sun to the selected skill planet
       let activeIndex = 0;
       for (let i = 0; i < allSkillsList.length; i++) {
         if (allSkillsList[i].id === activeId) {
@@ -461,48 +466,19 @@ export default function SkillsGlobe() {
         }
       }
       const ap = projected[activeIndex];
-
-      for (let i = 0; i < allSkillsList.length; i++) {
-        const skill = allSkillsList[i];
-        const pt = projected[i];
-        const sameAsActive =
-          i !== activeIndex && skill.category === activeCategory;
-        const inFilter =
-          filterCategory === "All" || skill.category === filterCategory;
-
-        if (sameAsActive && inFilter) {
-          const lineAlpha = 0.22 + ((ap.depth + pt.depth) * 0.5) * 0.42;
-          ctx.beginPath();
-          ctx.moveTo(ap.sx, ap.sy);
-          // Slight curved arc bowing away from center for 3D spherical feel
-          const midX = (ap.sx + pt.sx) * 0.5;
-          const midY = (ap.sy + pt.sy) * 0.5;
-          const ctrlX = cx + (midX - cx) * 1.18;
-          const ctrlY = cy + (midY - cy) * 1.18;
-          ctx.quadraticCurveTo(ctrlX, ctrlY, pt.sx, pt.sy);
-          ctx.strokeStyle = hexToRgba(activeColor, lineAlpha);
-          ctx.lineWidth = 1.25;
-          ctx.stroke();
-        }
-      }
-
-      // Crisp specular outer rim
-      const rimGrad = ctx.createLinearGradient(
-        cx - radius,
-        cy - radius,
-        cx + radius,
-        cy + radius
-      );
-      rimGrad.addColorStop(0, "rgba(186, 230, 253, 0.38)");
-      rimGrad.addColorStop(0.45, "rgba(129, 140, 248, 0.14)");
-      rimGrad.addColorStop(1, "rgba(56, 189, 248, 0.28)");
+      const beamGrad = ctx.createLinearGradient(cx, cy, ap.sx, ap.sy);
+      beamGrad.addColorStop(0, "rgba(186, 230, 253, 0.55)");
+      beamGrad.addColorStop(1, hexToRgba(activeColor, 0.72));
       ctx.beginPath();
-      ctx.arc(cx, cy, radius * 0.99, 0, Math.PI * 2);
-      ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 1.2;
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(ap.sx, ap.sy);
+      ctx.strokeStyle = beamGrad;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 4]);
       ctx.stroke();
+      ctx.setLineDash([]);
 
-      // Update DOM skill orb nodes (zero React re-renders)
+      // Update DOM skill planet nodes (zero React re-renders)
       for (let i = 0; i < projected.length; i++) {
         const el = nodeRefs.current[i];
         if (!el) continue;
@@ -514,19 +490,21 @@ export default function SkillsGlobe() {
         const isActive = skill.id === activeId;
 
         const scale = isActive
-          ? 0.92 + pt.depth * 0.28
-          : 0.68 + pt.depth * 0.36;
+          ? 0.96 + pt.depth * 0.24
+          : 0.66 + pt.depth * 0.4;
 
-        let opacity = 0.28 + pt.depth * 0.72;
+        let opacity = 0.38 + pt.depth * 0.62;
         if (!matchesFilter) {
           opacity *= 0.22;
         } else if (isActive) {
-          opacity = Math.max(0.92, opacity);
+          opacity = 1;
         }
 
         el.style.transform = `translate3d(${pt.tx.toFixed(1)}px, ${pt.ty.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
         el.style.opacity = opacity.toFixed(3);
-        el.style.zIndex = String(isActive ? 200 : Math.round(pt.depth * 100));
+        // Back planets pass behind WEB Sun (zIndex 50); front planets pass in front
+        const baseZ = pt.z2 >= 0 ? 55 + Math.round(pt.depth * 40) : 10 + Math.round(pt.depth * 35);
+        el.style.zIndex = String(isActive ? 120 : baseZ);
       }
     };
 
@@ -556,17 +534,18 @@ export default function SkillsGlobe() {
       } else if (!state.isDragging) {
         if (Math.abs(state.vx) > 0.0001 || Math.abs(state.vy) > 0.0001) {
           state.angleY += state.vx * dt;
-          state.angleX = Math.max(-0.95, Math.min(0.95, state.angleX + state.vy * dt));
+          state.angleX = Math.max(0.16, Math.min(1.34, state.angleX + state.vy * dt));
           const decay = Math.pow(0.93, dt);
           state.vx *= decay;
           state.vy *= decay;
-        } else if (!state.isHovered && !uiRef.current.paused && !prefersReducedMotion) {
-          state.angleY += 0.0042 * dt;
         }
       }
 
-      if (!uiRef.current.paused && !prefersReducedMotion) {
-        state.orbitPhase += 0.011 * dt;
+      if (!state.isHovered && !state.isDragging && !uiRef.current.paused && !prefersReducedMotion) {
+        state.time += dt;
+        for (let o = 0; o < ORBITS.length; o++) {
+          state.orbitAngles[o] += ORBITS[o].speed * dt;
+        }
       }
 
       renderFrame();
@@ -616,7 +595,7 @@ export default function SkillsGlobe() {
     const rx = dx * 0.007;
     const ry = -dy * 0.007;
     state.angleY += rx;
-    state.angleX = Math.max(-0.95, Math.min(0.95, state.angleX + ry));
+    state.angleX = Math.max(0.16, Math.min(1.34, state.angleX + ry));
     state.vx = rx;
     state.vy = ry;
   };
@@ -629,8 +608,8 @@ export default function SkillsGlobe() {
   const handleResetView = () => {
     rotationRef.current.vx = 0;
     rotationRef.current.vy = 0;
-    rotationRef.current.targetAngleX = 0.24;
-    rotationRef.current.targetAngleY = 0.3;
+    rotationRef.current.targetAngleX = 0.56;
+    rotationRef.current.targetAngleY = -0.18;
     setSelectedCategory("All");
     setIsPaused(false);
   };
@@ -676,13 +655,30 @@ export default function SkillsGlobe() {
               rotationRef.current.isDragging = false;
             }}
             className="relative w-full max-w-[460px] aspect-square cursor-grab active:cursor-grabbing select-none touch-none"
-            aria-label="Interactive rotating 3D skills globe. Drag to spin and select a skill."
+            aria-label="Interactive 3D solar system of web skills orbiting the center WEB core. Drag to tilt and select a skill."
           >
-            {/* High-DPI 3D Canvas Lattice, Orbital Ring & Constellation Links */}
+            {/* High-DPI 3D Canvas Orbital Rings, Starfield & Sun-to-Planet Beam */}
             <canvas
               ref={canvasRef}
               className="absolute inset-0 w-full h-full pointer-events-none"
             />
+
+            {/* Center "WEB" Solar Core */}
+            <button
+              type="button"
+              onClick={() => {
+                if (rotationRef.current.hasDragged) return;
+                setSelectedCategory("All");
+              }}
+              aria-label="WEB core — click to highlight all orbits"
+              style={{ zIndex: 50 }}
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-full bg-gradient-to-br from-indigo-500/45 via-purple-600/40 to-cyan-400/45 border border-cyan-300/60 backdrop-blur-md flex items-center justify-center cursor-pointer shadow-[0_0_36px_rgba(99,102,241,0.55),0_0_70px_rgba(56,189,248,0.28),inset_0_0_20px_rgba(186,230,253,0.28)] hover:scale-105 transition-transform"
+            >
+              <span className="absolute -inset-1.5 rounded-full border border-cyan-300/25 animate-pulse pointer-events-none" />
+              <span className="text-xs sm:text-sm font-black tracking-[0.2em] pl-[0.2em] text-white drop-shadow-[0_0_10px_rgba(56,189,248,0.85)]">
+                WEB
+              </span>
+            </button>
 
             {/* Orbiting Compact Icon Orbs */}
             {allSkillsList.map((skill, idx) => {
@@ -905,7 +901,7 @@ export default function SkillsGlobe() {
           </div>
 
           <p className="text-[11px] text-zinc-500">
-            Click any skill on the globe to inspect its related projects.
+            Click any orbiting skill around <span className="text-zinc-300 font-semibold">WEB</span> to inspect its related projects.
           </p>
         </div>
       </div>
