@@ -45,7 +45,7 @@ export const allSkillsList: SkillItem[] = [
     glowColor: "rgba(97, 218, 251, 0.4)",
     icon: ReactIcon,
     description: "Architecting high-performance component hierarchies, custom reactive hooks, and state machines for dynamic user interfaces.",
-    appliedProjects: "The Shringar House, Race Bidding, Stream Tools",
+    appliedProjects: "UPI Stream Overlay, HR Management Portal, Race Bidding",
     tags: ["Custom Hooks", "Virtual DOM", "Context API", "Component Lifecycle"],
   },
   {
@@ -165,7 +165,7 @@ export const allSkillsList: SkillItem[] = [
     glowColor: "rgba(62, 207, 142, 0.4)",
     icon: SupabaseIcon,
     description: "Serverless PostgreSQL with Row-Level Security (RLS) policies, real-time database subscriptions, auth, and media storage.",
-    appliedProjects: "The Shringar House, Race Bidding Platform",
+    appliedProjects: "HR Management Portal, Laxman Phool Bhandar, Race Bidding",
     tags: ["Row-Level Security", "Real-Time Tables", "Postgres Auth", "Storage Buckets"],
   },
   {

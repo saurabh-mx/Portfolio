@@ -30,8 +30,8 @@ export default function Home() {
           <Hero onOpenResume={() => setIsResumeOpen(true)} />
           <About />
           <Skills />
-          <Experience />
           <Projects />
+          <Experience />
           <Contact />
         </main>
 

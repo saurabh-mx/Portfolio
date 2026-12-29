@@ -88,21 +88,6 @@ const curatedProjectsMeta: Record<
       "Betting Trends & Odds Charts: visual analytics and odds tracking built with Recharts.",
     ],
   },
-  "portfolio": {
-    title: "Engineering Portfolio",
-    description:
-      "Interactive full-stack portfolio built with Next.js 16 App Router & React 19 RSC, featuring 3D hardware-accelerated tilt cards, kinetic glowing border animations, dynamic GitHub live sync, and automated 1-page ATS-compliant CV export.",
-    category: "Full Stack",
-    tags: ["Next.js 16", "React 19", "TypeScript", "Tailwind CSS v4", "Framer Motion", "Turbopack", "Lucide"],
-    image: "https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1000&q=80",
-    liveUrl: "https://portfolio-tau-flax-72.vercel.app",
-    featured: true,
-    highlights: [
-      "Sub-Second Turbopack Rendering: Architected with Next.js 16 App Router and React Server Components.",
-      "Hardware-Accelerated 3D Motion: Physics-based 3D spring tilt, laser border beams, and 60fps micro-interactions.",
-      "Deterministic 1-Page ATS CV: Print layout isolation engine generating strictly 1-page executive PDFs.",
-    ],
-  },
 };
 
 export async function fetchGitHubProjects(): Promise<Project[]> {
@@ -122,9 +107,9 @@ export async function fetchGitHubProjects(): Promise<Project[]> {
 
     const repos: GitHubRepo[] = await res.json();
 
-    // Map all non-fork repositories into Project format
+    // Map all non-fork repositories (excluding the portfolio repo itself) into Project format
     const projects: Project[] = repos
-      .filter((repo) => !repo.fork)
+      .filter((repo) => !repo.fork && repo.name.toLowerCase() !== "portfolio")
       .map((repo) => {
         const repoKey = Object.keys(curatedProjectsMeta).find(
           (k) => k.toLowerCase() === repo.name.toLowerCase()
@@ -176,7 +161,6 @@ export async function fetchGitHubProjects(): Promise<Project[]> {
       "hr-management-portal",
       "race-bidding",
       "laxmann-phool-bhandar",
-      "portfolio",
     ];
 
     projects.sort((a, b) => {
