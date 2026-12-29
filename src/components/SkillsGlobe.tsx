@@ -235,8 +235,8 @@ export default function SkillsGlobe() {
     vx: 0,
     vy: 0,
     orbitPhase: 0,
-    radius: 172,
-    size: 460,
+    radius: 220,
+    size: 540,
     isPointerDown: false,
     isDragging: false,
     hasDragged: false,
@@ -265,7 +265,7 @@ export default function SkillsGlobe() {
       if (!width) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       rotationRef.current.size = width;
-      rotationRef.current.radius = Math.min(182, Math.max(114, width * 0.385));
+      rotationRef.current.radius = Math.min(232, Math.max(122, width * 0.415));
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(width * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -514,14 +514,14 @@ export default function SkillsGlobe() {
         const isActive = skill.id === activeId;
 
         const scale = isActive
-          ? 0.92 + pt.depth * 0.28
-          : 0.68 + pt.depth * 0.36;
+          ? 1.0 + pt.depth * 0.22
+          : 0.72 + pt.depth * 0.32;
 
-        let opacity = 0.28 + pt.depth * 0.72;
+        let opacity = 0.36 + pt.depth * 0.64;
         if (!matchesFilter) {
-          opacity *= 0.22;
+          opacity *= 0.2;
         } else if (isActive) {
-          opacity = Math.max(0.92, opacity);
+          opacity = 1;
         }
 
         el.style.transform = `translate3d(${pt.tx.toFixed(1)}px, ${pt.ty.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
@@ -659,8 +659,8 @@ export default function SkillsGlobe() {
       <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent pointer-events-none" />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-6 p-5 sm:p-7">
-        {/* Left: 3D Globe Stage */}
-        <div className="lg:col-span-7 flex flex-col items-center">
+        {/* Left: Spacious 3D Globe Stage */}
+        <div className="lg:col-span-8 flex flex-col items-center">
           <div
             ref={stageRef}
             onPointerDown={handlePointerDown}
@@ -675,7 +675,7 @@ export default function SkillsGlobe() {
               rotationRef.current.isPointerDown = false;
               rotationRef.current.isDragging = false;
             }}
-            className="relative w-full max-w-[460px] aspect-square cursor-grab active:cursor-grabbing select-none touch-none"
+            className="relative w-full max-w-[540px] aspect-square cursor-grab active:cursor-grabbing select-none touch-none"
             aria-label="Interactive rotating 3D skills globe. Drag to spin and select a skill."
           >
             {/* High-DPI 3D Canvas Lattice, Orbital Ring & Constellation Links */}
@@ -684,7 +684,7 @@ export default function SkillsGlobe() {
               className="absolute inset-0 w-full h-full pointer-events-none"
             />
 
-            {/* Orbiting Compact Icon Orbs */}
+            {/* Orbiting Clean Icon Orbs (label reveals on active/hover to prevent overlap) */}
             {allSkillsList.map((skill, idx) => {
               const Icon = skill.icon;
               const isSelected = activeSkill.id === skill.id;
@@ -707,35 +707,35 @@ export default function SkillsGlobe() {
                   style={{
                     transform: "translate3d(0, 0, 0) translate(-50%, -50%) scale(1)",
                   }}
-                  className="absolute left-1/2 top-1/2 flex flex-col items-center gap-1 cursor-pointer group focus:outline-none will-change-transform"
+                  className="absolute left-1/2 top-1/2 cursor-pointer group focus:outline-none will-change-transform"
                 >
                   <span
                     style={{
                       borderColor: isSelected
                         ? skill.brandColor
-                        : "rgba(255, 255, 255, 0.16)",
+                        : "rgba(255, 255, 255, 0.2)",
                       boxShadow: isSelected
-                        ? `0 0 22px ${skill.glowColor}, inset 0 0 10px ${skill.glowColor}`
-                        : "0 4px 12px rgba(0, 0, 0, 0.45)",
+                        ? `0 0 24px ${skill.glowColor}, inset 0 0 12px ${skill.glowColor}`
+                        : "0 4px 14px rgba(0, 0, 0, 0.55)",
                       backgroundColor: isSelected
-                        ? "rgba(15, 23, 42, 0.96)"
-                        : "rgba(10, 14, 26, 0.88)",
+                        ? "rgba(15, 23, 42, 0.98)"
+                        : "rgba(10, 14, 26, 0.92)",
                     }}
-                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border flex items-center justify-center transition-colors group-hover:border-white/50"
+                    className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center transition-all group-hover:scale-110 group-hover:border-white/60"
                   >
-                    <Icon className="w-[18px] h-[18px] sm:w-5 sm:h-5" size={20} />
+                    <Icon className="w-5 h-5" size={20} />
                   </span>
 
                   <span
                     style={{
                       borderColor: isSelected
-                        ? hexToRgba(skill.brandColor, 0.65)
-                        : "rgba(255, 255, 255, 0.08)",
+                        ? hexToRgba(skill.brandColor, 0.7)
+                        : "rgba(255, 255, 255, 0.14)",
                     }}
-                    className={`px-1.5 py-[1px] rounded-md border text-[9.5px] sm:text-[10px] font-medium leading-tight whitespace-nowrap backdrop-blur-md transition-colors ${
+                    className={`absolute left-1/2 top-full -translate-x-1/2 mt-1.5 px-2 py-0.5 rounded-md border text-[10px] font-medium leading-tight whitespace-nowrap backdrop-blur-md pointer-events-none transition-opacity duration-150 ${
                       isSelected
-                        ? "bg-slate-900/95 text-white"
-                        : "bg-slate-950/75 text-zinc-300 group-hover:text-white"
+                        ? "bg-slate-900/95 text-white opacity-100"
+                        : "bg-slate-950/90 text-zinc-200 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
                     }`}
                   >
                     {label}
@@ -781,7 +781,7 @@ export default function SkillsGlobe() {
         </div>
 
         {/* Right: Focused Skill Details & Category Highlight */}
-        <div className="lg:col-span-5 flex flex-col gap-4">
+        <div className="lg:col-span-4 flex flex-col gap-4">
           {/* Category Highlight Selector */}
           <div>
             <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mb-2">

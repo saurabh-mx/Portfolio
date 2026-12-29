@@ -10,7 +10,12 @@ export default function Skills() {
   const [viewMode, setViewMode] = useState<"grid" | "globe">("grid");
 
   return (
-    <section id="skills" className="scroll-mt-24 py-14 px-4 sm:px-6 max-w-5xl mx-auto">
+    <section
+      id="skills"
+      className={`scroll-mt-24 py-14 px-4 sm:px-6 mx-auto transition-[max-width] duration-300 ${
+        viewMode === "globe" ? "max-w-6xl" : "max-w-5xl"
+      }`}
+    >
       <div className="border-t border-white/10 pt-14">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
           <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
