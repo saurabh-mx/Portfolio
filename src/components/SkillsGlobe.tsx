@@ -345,44 +345,14 @@ export default function SkillsGlobe() {
         ctx.fill();
       }
 
-      // Outer aurora atmospheric halo (indigo -> cyan -> violet)
-      const haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.65, cx, cy, radius * 1.24);
-      haloGrad.addColorStop(0, "rgba(99, 102, 241, 0.2)");
-      haloGrad.addColorStop(0.45, "rgba(56, 189, 248, 0.1)");
-      haloGrad.addColorStop(0.75, "rgba(168, 85, 247, 0.04)");
+      // Soft transparent aurora halo (no dark sphere fill or thick rim shade)
+      const haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius * 1.18);
+      haloGrad.addColorStop(0, hexToRgba(activeColor, 0.08));
+      haloGrad.addColorStop(0.55, "rgba(56, 189, 248, 0.05)");
       haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = haloGrad;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.24, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Deep glossy sphere body with subtle top-left studio lighting
-      const sphereGrad = ctx.createRadialGradient(
-        cx - radius * 0.36,
-        cy - radius * 0.38,
-        radius * 0.06,
-        cx,
-        cy,
-        radius * 1.02
-      );
-      sphereGrad.addColorStop(0, "rgba(129, 140, 248, 0.26)");
-      sphereGrad.addColorStop(0.32, "rgba(30, 41, 82, 0.42)");
-      sphereGrad.addColorStop(0.72, "rgba(9, 13, 24, 0.8)");
-      sphereGrad.addColorStop(0.95, "rgba(56, 189, 248, 0.18)");
-      sphereGrad.addColorStop(1, "rgba(168, 85, 247, 0.24)");
-      ctx.fillStyle = sphereGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 0.99, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Soft inner core energy glow (subtle depth inside the globe)
-      const innerGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 0.56);
-      innerGlow.addColorStop(0, hexToRgba(activeColor, 0.11));
-      innerGlow.addColorStop(0.55, "rgba(56, 189, 248, 0.04)");
-      innerGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
-      ctx.fillStyle = innerGlow;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius * 0.56, 0, Math.PI * 2);
+      ctx.arc(cx, cy, radius * 1.18, 0, Math.PI * 2);
       ctx.fill();
 
       // Crisp 3D latitude parallels (equator highlighted)
@@ -584,21 +554,20 @@ export default function SkillsGlobe() {
       ctx.arc(ap.sx, ap.sy, 38 * pulse, 0, Math.PI * 2);
       ctx.fill();
 
-      // Crisp 3-stop Fresnel outer rim + top-left specular crescent
+      // Subtle crisp wireframe outer rim
       const rimGrad = ctx.createLinearGradient(
         cx - radius,
         cy - radius,
         cx + radius,
         cy + radius
       );
-      rimGrad.addColorStop(0, "rgba(186, 230, 253, 0.5)");
-      rimGrad.addColorStop(0.45, "rgba(129, 140, 248, 0.18)");
-      rimGrad.addColorStop(0.75, "rgba(168, 85, 247, 0.28)");
-      rimGrad.addColorStop(1, "rgba(56, 189, 248, 0.42)");
+      rimGrad.addColorStop(0, "rgba(186, 230, 253, 0.28)");
+      rimGrad.addColorStop(0.5, "rgba(129, 140, 248, 0.14)");
+      rimGrad.addColorStop(1, "rgba(56, 189, 248, 0.22)");
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 0.99, 0, Math.PI * 2);
       ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1;
       ctx.stroke();
 
       // Update DOM skill orb nodes (zero React re-renders)
