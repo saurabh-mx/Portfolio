@@ -1,8 +1,124 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Pause, Play, RotateCcw } from "lucide-react";
+import { ExternalLink, FolderGit2, Pause, Play, RotateCcw } from "lucide-react";
+import { GithubIcon } from "@/components/SocialIcons";
+import { portfolioData, Project } from "@/data/portfolio-data";
 import { allSkillsList, skillCategories, SkillItem } from "@/data/skills-data";
+
+interface SkillProjectRef {
+  projectId: string;
+  usage: string;
+}
+
+const SKILL_ONE_LINER: Record<string, string> = {
+  react: "Component-driven UIs with hooks and reactive state.",
+  nextjs: "App Router, Server Components, and hybrid SSR/SSG.",
+  typescript: "End-to-end static type safety across client and server.",
+  javascript: "Modern ES6+, async workflows, and browser APIs.",
+  tailwind: "Utility-first responsive layouts and dark glass styling.",
+  vite: "Fast HMR dev server and optimized production bundles.",
+  nodejs: "Event-driven REST APIs and real-time backend servers.",
+  express: "Modular HTTP routing, middleware, and auth APIs.",
+  postgresql: "Normalized relational schemas with ACID integrity.",
+  prisma: "Type-safe ORM modeling and automated DB migrations.",
+  supabase: "Hosted Postgres, auth, real-time sync, and RLS security.",
+  socketio: "Low-latency bidirectional WebSocket event channels.",
+  html5: "Semantic, accessible markup and SEO-ready structure.",
+  css3: "Flexbox/Grid layouts, animations, and 3D transforms.",
+  python: "Algorithms, data parsing, and automation scripts.",
+  sql: "Relational queries, joins, indexing, and constraints.",
+  restapi: "Clean JSON endpoints with validation and HTTP standards.",
+  jwt: "Stateless token auth with bcrypt password hashing.",
+  git: "Branch workflows, version history, and Vercel CI/CD.",
+  responsive: "Mobile-first, adaptive interfaces across screen sizes.",
+};
+
+const SKILL_PROJECTS: Record<string, SkillProjectRef[]> = {
+  react: [
+    { projectId: "upi-stream-overlay", usage: "Streamer dashboard and live OBS overlay widgets." },
+    { projectId: "hr-management-portal", usage: "Drag-and-drop pipelines and employee views." },
+    { projectId: "race-bidding", usage: "Live race-bidding UI and analytics charts." },
+  ],
+  nextjs: [
+    { projectId: "race-bidding", usage: "Next.js 16 App Router live bidding platform." },
+    { projectId: "laxman-phool-bhandar", usage: "Responsive service catalog and event showcase." },
+  ],
+  typescript: [
+    { projectId: "hr-management-portal", usage: "Typed employee state, forms, and Supabase queries." },
+    { projectId: "race-bidding", usage: "Strongly typed odds data and bidding flows." },
+    { projectId: "laxman-phool-bhandar", usage: "Typed catalog entries and booking inquiries." },
+  ],
+  javascript: [
+    { projectId: "upi-stream-overlay", usage: "Real-time Socket.IO event handlers and timers." },
+    { projectId: "hr-management-portal", usage: "CSV parsing and dynamic QR/badge export logic." },
+  ],
+  tailwind: [
+    { projectId: "upi-stream-overlay", usage: "Tailwind CSS v4 dashboard and transparent OBS themes." },
+    { projectId: "hr-management-portal", usage: "Responsive HR portal panels and Radix UI styling." },
+    { projectId: "race-bidding", usage: "Live video and odds card layouts." },
+    { projectId: "laxman-phool-bhandar", usage: "Mobile-first floral gallery and pricing cards." },
+  ],
+  vite: [
+    { projectId: "upi-stream-overlay", usage: "Fast React 19 client bundling and HMR dev server." },
+    { projectId: "hr-management-portal", usage: "Optimized SPA build pipeline for Vercel." },
+  ],
+  nodejs: [
+    { projectId: "upi-stream-overlay", usage: "Express 5 backend API and Socket.IO event server." },
+  ],
+  express: [
+    { projectId: "upi-stream-overlay", usage: "Workspace-scoped RBAC routes and auth middleware." },
+  ],
+  postgresql: [
+    { projectId: "upi-stream-overlay", usage: "Relational storage managed via Drizzle ORM." },
+    { projectId: "hr-management-portal", usage: "Supabase Postgres employee directory tables." },
+    { projectId: "race-bidding", usage: "Persistent race odds and bidding records." },
+  ],
+  supabase: [
+    { projectId: "hr-management-portal", usage: "SSR auth backend and employee directory storage." },
+    { projectId: "race-bidding", usage: "Real-time state sync for live race bidding." },
+    { projectId: "laxman-phool-bhandar", usage: "Inquiry database protected by Row-Level Security." },
+  ],
+  socketio: [
+    { projectId: "upi-stream-overlay", usage: "Sub-second donation, timer, and leaderboard sync." },
+  ],
+  html5: [
+    { projectId: "upi-stream-overlay", usage: "Embeddable OBS browser-source widget markup." },
+    { projectId: "laxman-phool-bhandar", usage: "Semantic catalog and event gallery pages." },
+  ],
+  css3: [
+    { projectId: "upi-stream-overlay", usage: "Animated progress bars and overlay styling." },
+    { projectId: "laxman-phool-bhandar", usage: "Responsive gallery grids and transitions." },
+  ],
+  sql: [
+    { projectId: "upi-stream-overlay", usage: "Donations, goals, and workspace relational queries." },
+    { projectId: "hr-management-portal", usage: "Structured employee and department records." },
+    { projectId: "laxman-phool-bhandar", usage: "Booking table schemas and RLS policies." },
+  ],
+  restapi: [
+    { projectId: "upi-stream-overlay", usage: "Moderator, goal, and stream asset endpoints." },
+    { projectId: "hr-management-portal", usage: "CRUD data syncing with TanStack Query cache." },
+    { projectId: "laxman-phool-bhandar", usage: "WhatsApp inquiry and booking submission flow." },
+  ],
+  jwt: [
+    { projectId: "upi-stream-overlay", usage: "JWT tokens and bcrypt hashing for workspace RBAC." },
+  ],
+  git: [
+    { projectId: "upi-stream-overlay", usage: "Source control and automated Vercel deployment." },
+    { projectId: "hr-management-portal", usage: "Feature workflow and CI/CD hosting on GitHub." },
+    { projectId: "race-bidding", usage: "Versioned repository with live Vercel deploys." },
+    { projectId: "laxman-phool-bhandar", usage: "Managed repository and continuous deployment." },
+  ],
+  responsive: [
+    { projectId: "hr-management-portal", usage: "Adaptive dashboard and employee cards on mobile." },
+    { projectId: "laxman-phool-bhandar", usage: "Mobile-first event showcase and booking flow." },
+    { projectId: "race-bidding", usage: "Responsive video player and odds charts." },
+  ],
+};
+
+const PROJECTS_BY_ID: Record<string, Project> = Object.fromEntries(
+  portfolioData.projects.map((p) => [p.id, p])
+);
 
 interface SpherePoint {
   x: number;
@@ -529,6 +645,13 @@ export default function SkillsGlobe() {
 
   const ActiveIcon = activeSkill.icon;
   const filterOptions = ["All", ...skillCategories];
+  const oneLineDescription = SKILL_ONE_LINER[activeSkill.id] || activeSkill.description;
+  const relatedProjects = (SKILL_PROJECTS[activeSkill.id] || [])
+    .map((ref) => ({
+      project: PROJECTS_BY_ID[ref.projectId],
+      usage: ref.usage,
+    }))
+    .filter((entry): entry is { project: Project; usage: string } => Boolean(entry.project));
 
   return (
     <div className="relative rounded-3xl border border-white/10 bg-gradient-to-br from-slate-900/75 via-slate-950/85 to-[#080c18]/90 backdrop-blur-xl shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)] overflow-hidden">
@@ -578,7 +701,6 @@ export default function SkillsGlobe() {
                     if (rotationRef.current.hasDragged) return;
                     setActiveSkill(skill);
                   }}
-                  onMouseEnter={() => setActiveSkill(skill)}
                   onFocus={() => setActiveSkill(skill)}
                   aria-label={`${skill.name} (${skill.category})`}
                   aria-pressed={isSelected}
@@ -694,46 +816,96 @@ export default function SkillsGlobe() {
             }}
             className="rounded-2xl border bg-slate-950/75 p-5 space-y-4 transition-all"
           >
-            <div className="flex items-center gap-3.5">
-              <div
-                style={{
-                  borderColor: hexToRgba(activeSkill.brandColor, 0.65),
-                  boxShadow: `0 0 20px ${activeSkill.glowColor}`,
-                }}
-                className="w-12 h-12 rounded-2xl bg-slate-900 border flex items-center justify-center flex-shrink-0"
-              >
-                <ActiveIcon className="w-6 h-6" size={24} />
+            {/* Skill Header + 1-Line Description */}
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-3.5">
+                <div
+                  style={{
+                    borderColor: hexToRgba(activeSkill.brandColor, 0.65),
+                    boxShadow: `0 0 20px ${activeSkill.glowColor}`,
+                  }}
+                  className="w-11 h-11 rounded-2xl bg-slate-900 border flex items-center justify-center flex-shrink-0"
+                >
+                  <ActiveIcon className="w-6 h-6" size={24} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-lg font-bold text-white leading-tight">
+                    {activeSkill.name}
+                  </h3>
+                  <p className="text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
+                    {activeSkill.category}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h3 className="text-lg font-bold text-white leading-tight">
-                  {activeSkill.name}
-                </h3>
-                <p className="text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
-                  {activeSkill.category}
-                </p>
-              </div>
+
+              <p className="text-xs text-zinc-300 leading-snug">
+                {oneLineDescription}
+              </p>
             </div>
 
-            <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-              {activeSkill.description}
-            </p>
+            {/* Related Projects Used */}
+            <div className="pt-3 border-t border-white/10 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-indigo-400">
+                <FolderGit2 className="w-3.5 h-3.5" />
+                <span>Related Projects</span>
+              </div>
 
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {activeSkill.tags.slice(0, 4).map((tag) => (
-                <span
-                  key={tag}
-                  style={{ borderColor: hexToRgba(activeSkill.brandColor, 0.3) }}
-                  className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] text-zinc-300 border"
-                >
-                  {tag}
-                </span>
-              ))}
+              {relatedProjects.length > 0 ? (
+                <div className="space-y-2">
+                  {relatedProjects.map(({ project, usage }) => (
+                    <div
+                      key={project.id}
+                      className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 hover:border-white/20 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white truncate">
+                          {project.title}
+                        </span>
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          {project.liveUrl && (
+                            <a
+                              href={project.liveUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[10px] font-mono text-cyan-400 hover:text-cyan-300 transition-colors"
+                              aria-label={`Open ${project.title} live demo`}
+                            >
+                              <span>Live</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          )}
+                          {project.githubUrl && (
+                            <a
+                              href={project.githubUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-zinc-400 hover:text-white transition-colors"
+                              aria-label={`View ${project.title} source code on GitHub`}
+                              title="Source Code"
+                            >
+                              <GithubIcon className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-1 leading-snug">
+                        {usage}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10">
+                  <p className="text-[11px] text-zinc-300 leading-snug">
+                    {activeSkill.appliedProjects}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
           <p className="text-[11px] text-zinc-500">
-            Active links connect <span className="text-zinc-300">{activeSkill.name}</span> to related skills in{" "}
-            <span className="text-zinc-300">{CATEGORY_SHORT[activeSkill.category] || activeSkill.category}</span>.
+            Click any skill on the globe to inspect its related projects.
           </p>
         </div>
       </div>
