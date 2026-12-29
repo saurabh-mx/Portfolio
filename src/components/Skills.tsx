@@ -17,15 +17,19 @@ export default function Skills() {
             Skills
           </h2>
 
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-2 text-xs font-mono text-zinc-300 bg-white/5 px-3 py-1.5 rounded-full border border-white/10">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+          <div className="flex items-center gap-3">
+            {/* Count Badge */}
+            <div className="inline-flex items-center gap-2 text-xs font-mono text-zinc-200 bg-slate-950/70 px-3.5 py-2 rounded-full border border-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+              </span>
               <span className="font-semibold text-white">{allSkillsList.length} Skills</span>
             </div>
 
-            {/* Grid / Globe View Toggle */}
+            {/* Redesigned Segmented Grid / Globe Toggle */}
             <div
-              className="flex items-center gap-1 p-1 rounded-xl glass-panel border border-white/10"
+              className="relative inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-950/80 border border-white/12 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_28px_-10px_rgba(0,0,0,0.75)]"
               role="group"
               aria-label="Skills view mode"
             >
@@ -33,38 +37,48 @@ export default function Skills() {
                 type="button"
                 onClick={() => setViewMode("grid")}
                 aria-pressed={viewMode === "grid"}
-                className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
+                className={`group relative inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 text-xs font-semibold tracking-wide rounded-xl transition-colors cursor-pointer select-none ${
                   viewMode === "grid" ? "text-white" : "text-zinc-400 hover:text-white"
                 }`}
               >
                 {viewMode === "grid" && (
-                  <motion.div
+                  <motion.span
                     layoutId="skillsViewPill"
-                    className="absolute inset-0 rounded-lg bg-indigo-600 -z-10"
-                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 shadow-[0_0_20px_rgba(99,102,241,0.45),inset_0_1px_0_rgba(255,255,255,0.3)]"
                   />
                 )}
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Grid</span>
+                <LayoutGrid
+                  className={`relative z-10 w-3.5 h-3.5 transition-colors ${
+                    viewMode === "grid" ? "text-white" : "text-zinc-400 group-hover:text-indigo-300"
+                  }`}
+                />
+                <span className="relative z-10">Grid</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setViewMode("globe")}
                 aria-pressed={viewMode === "globe"}
-                className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
+                className={`group relative inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 text-xs font-semibold tracking-wide rounded-xl transition-colors cursor-pointer select-none ${
                   viewMode === "globe" ? "text-white" : "text-zinc-400 hover:text-white"
                 }`}
               >
                 {viewMode === "globe" && (
-                  <motion.div
+                  <motion.span
                     layoutId="skillsViewPill"
-                    className="absolute inset-0 rounded-lg bg-indigo-600 -z-10"
-                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 shadow-[0_0_20px_rgba(56,189,248,0.45),inset_0_1px_0_rgba(255,255,255,0.3)]"
                   />
                 )}
-                <Globe className="w-3.5 h-3.5" />
-                <span>Globe</span>
+                <Globe
+                  className={`relative z-10 w-3.5 h-3.5 transition-colors ${
+                    viewMode === "globe"
+                      ? "text-white animate-[spin_10s_linear_infinite]"
+                      : "text-zinc-400 group-hover:text-cyan-300"
+                  }`}
+                />
+                <span className="relative z-10">Globe</span>
               </button>
             </div>
           </div>

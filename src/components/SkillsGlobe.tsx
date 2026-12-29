@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { allSkillsList, SkillItem } from "@/data/skills-data";
+import { Pause, Play, RotateCcw } from "lucide-react";
+import { allSkillsList, skillCategories, SkillItem } from "@/data/skills-data";
 
 interface SpherePoint {
   x: number;
@@ -22,22 +23,104 @@ const BASE_POINTS: SpherePoint[] = allSkillsList.map((_, i) => {
   };
 });
 
-const MERIDIAN_OFFSETS = [0, Math.PI / 3, (2 * Math.PI) / 3];
+// Precompute short labels so orbiting badges remain compact and airy
+const SHORT_LABELS: Record<string, string> = {
+  responsive: "Responsive UI",
+  jwt: "JWT Auth",
+  prisma: "Prisma",
+  tailwind: "Tailwind",
+  typescript: "TypeScript",
+  javascript: "JavaScript",
+  postgresql: "PostgreSQL",
+  git: "Git & GitHub",
+};
+
+const CATEGORY_SHORT: Record<string, string> = {
+  All: "All",
+  "Frontend Development": "Frontend",
+  "Programming Languages": "Languages",
+  "Backend & Databases": "Backend",
+  "API & Web Architecture": "API & UI",
+};
+
+const LATITUDES = [-60, -30, 0, 30, 60].map((d) => (d * Math.PI) / 180);
+const LONGITUDES = [0, 30, 60, 90, 120, 150].map((d) => (d * Math.PI) / 180);
+
+function projectPoint(
+  x: number,
+  y: number,
+  z: number,
+  cosY: number,
+  sinY: number,
+  cosX: number,
+  sinX: number,
+  radius: number,
+  cx: number,
+  cy: number
+) {
+  const x1 = x * cosY - z * sinY;
+  const z1 = x * sinY + z * cosY;
+  const y2 = y * cosX - z1 * sinX;
+  const z2 = y * sinX + z1 * cosX;
+  const perspective = 1.85 / (2.55 - z2 * 0.72);
+  return {
+    sx: cx + x1 * radius * perspective,
+    sy: cy + y2 * radius * perspective,
+    tx: x1 * radius * perspective,
+    ty: y2 * radius * perspective,
+    z2,
+    depth: (z2 + 1) * 0.5,
+  };
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return `rgba(129, 140, 248, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
 
 export default function SkillsGlobe() {
   const stageRef = useRef<HTMLDivElement>(null);
-  const sphereShellRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const nodeRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const meridianRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const [activeSkill, setActiveSkill] = useState<SkillItem>(allSkillsList[0]);
+  const [selectedCategory, setSelectedCategory] = useState<string>("All");
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+
+  const uiRef = useRef({
+    activeId: allSkillsList[0].id,
+    activeCategory: allSkillsList[0].category as string,
+    activeColor: allSkillsList[0].brandColor,
+    filterCategory: "All",
+    paused: false,
+  });
+
+  useEffect(() => {
+    uiRef.current.activeId = activeSkill.id;
+    uiRef.current.activeCategory = activeSkill.category;
+    uiRef.current.activeColor = activeSkill.brandColor;
+  }, [activeSkill]);
+
+  useEffect(() => {
+    uiRef.current.filterCategory = selectedCategory;
+  }, [selectedCategory]);
+
+  useEffect(() => {
+    uiRef.current.paused = isPaused;
+  }, [isPaused]);
 
   const rotationRef = useRef({
-    angleX: 0.22,
-    angleY: 0,
+    angleX: 0.24,
+    angleY: 0.3,
     vx: 0,
     vy: 0,
-    radius: 155,
+    orbitPhase: 0,
+    radius: 172,
+    size: 460,
     isPointerDown: false,
     isDragging: false,
     hasDragged: false,
@@ -46,65 +129,288 @@ export default function SkillsGlobe() {
     startY: 0,
     lastX: 0,
     lastY: 0,
+    targetAngleX: null as number | null,
+    targetAngleY: null as number | null,
   });
 
   useEffect(() => {
     const stage = stageRef.current;
-    if (!stage) return;
+    const canvas = canvasRef.current;
+    if (!stage || !canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
 
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const updateRadius = () => {
+    const updateSize = () => {
       const width = stage.clientWidth;
-      const radius = Math.min(168, Math.max(106, width * 0.37));
-      rotationRef.current.radius = radius;
-      if (sphereShellRef.current) {
-        const size = `${Math.round(radius * 2)}px`;
-        sphereShellRef.current.style.width = size;
-        sphereShellRef.current.style.height = size;
+      if (!width) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      rotationRef.current.size = width;
+      rotationRef.current.radius = Math.min(182, Math.max(114, width * 0.385));
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(width * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(stage);
+
+    const drawRing3D = (
+      sampleFn: (t: number) => SpherePoint,
+      cosY: number,
+      sinY: number,
+      cosX: number,
+      sinX: number,
+      radius: number,
+      cx: number,
+      cy: number,
+      frontColor: string,
+      backColor: string,
+      lineWidth: number,
+      steps = 64
+    ) => {
+      ctx.lineWidth = lineWidth;
+      let prev = sampleFn(0);
+      let pp = projectPoint(prev.x, prev.y, prev.z, cosY, sinY, cosX, sinX, radius, cx, cy);
+
+      for (let s = 1; s <= steps; s++) {
+        const t = (s / steps) * Math.PI * 2;
+        const curr = sampleFn(t);
+        const cp = projectPoint(curr.x, curr.y, curr.z, cosY, sinY, cosX, sinX, radius, cx, cy);
+        const avgZ = (pp.z2 + cp.z2) * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(pp.sx, pp.sy);
+        ctx.lineTo(cp.sx, cp.sy);
+        ctx.strokeStyle = avgZ >= 0 ? frontColor : backColor;
+        ctx.stroke();
+        prev = curr;
+        pp = cp;
       }
     };
 
-    updateRadius();
-    const ro = new ResizeObserver(updateRadius);
-    ro.observe(stage);
-
     const renderFrame = () => {
-      const { angleX, angleY, radius } = rotationRef.current;
+      const { angleX, angleY, radius, size, orbitPhase } = rotationRef.current;
+      const { activeId, activeCategory, activeColor, filterCategory } = uiRef.current;
+      const cx = size * 0.5;
+      const cy = size * 0.5;
       const cosY = Math.cos(angleY);
       const sinY = Math.sin(angleY);
       const cosX = Math.cos(angleX);
       const sinX = Math.sin(angleX);
 
-      for (let i = 0; i < BASE_POINTS.length; i++) {
+      ctx.clearRect(0, 0, size, size);
+
+      // Soft outer atmospheric halo
+      const haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.7, cx, cy, radius * 1.24);
+      haloGrad.addColorStop(0, "rgba(99, 102, 241, 0.14)");
+      haloGrad.addColorStop(0.55, "rgba(56, 189, 248, 0.06)");
+      haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 1.24, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Deep glassy sphere body
+      const sphereGrad = ctx.createRadialGradient(
+        cx - radius * 0.34,
+        cy - radius * 0.36,
+        radius * 0.08,
+        cx,
+        cy,
+        radius * 1.02
+      );
+      sphereGrad.addColorStop(0, "rgba(99, 102, 241, 0.18)");
+      sphereGrad.addColorStop(0.45, "rgba(15, 23, 42, 0.56)");
+      sphereGrad.addColorStop(0.85, "rgba(9, 13, 24, 0.78)");
+      sphereGrad.addColorStop(1, "rgba(56, 189, 248, 0.2)");
+      ctx.fillStyle = sphereGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 0.99, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp 3D latitude parallels (equator brighter)
+      for (const lat of LATITUDES) {
+        const yVal = Math.sin(lat);
+        const rVal = Math.cos(lat);
+        const isEquator = lat === 0;
+        drawRing3D(
+          (t) => ({ x: Math.cos(t) * rVal, y: yVal, z: Math.sin(t) * rVal }),
+          cosY,
+          sinY,
+          cosX,
+          sinX,
+          radius,
+          cx,
+          cy,
+          isEquator ? "rgba(125, 211, 252, 0.22)" : "rgba(148, 163, 184, 0.1)",
+          isEquator ? "rgba(99, 102, 241, 0.09)" : "rgba(148, 163, 184, 0.04)",
+          isEquator ? 1.15 : 0.75,
+          56
+        );
+      }
+
+      // Crisp 3D longitude meridians
+      for (const lon of LONGITUDES) {
+        const cosL = Math.cos(lon);
+        const sinL = Math.sin(lon);
+        drawRing3D(
+          (t) => {
+            const c = Math.cos(t);
+            return { x: c * cosL, y: Math.sin(t), z: c * sinL };
+          },
+          cosY,
+          sinY,
+          cosX,
+          sinX,
+          radius,
+          cx,
+          cy,
+          "rgba(129, 140, 248, 0.12)",
+          "rgba(129, 140, 248, 0.04)",
+          0.75,
+          56
+        );
+      }
+
+      // Subtle tilted satellite orbital ring with moving beacon
+      const tilt = 0.42;
+      const cosT = Math.cos(tilt);
+      const sinT = Math.sin(tilt);
+      const orbitScale = 1.14;
+      const orbitSample = (t: number): SpherePoint => {
+        const x = Math.cos(t) * orbitScale;
+        const y0 = 0;
+        const z0 = Math.sin(t) * orbitScale;
+        return {
+          x: x * cosT - y0 * sinT,
+          y: x * sinT + y0 * cosT,
+          z: z0,
+        };
+      };
+      drawRing3D(
+        orbitSample,
+        cosY * 0.85,
+        sinY * 0.85,
+        cosX,
+        sinX,
+        radius,
+        cx,
+        cy,
+        "rgba(56, 189, 248, 0.34)",
+        "rgba(99, 102, 241, 0.1)",
+        1,
+        72
+      );
+
+      // Orbiting beacon dot
+      const beacon = orbitSample(orbitPhase);
+      const bp = projectPoint(
+        beacon.x,
+        beacon.y,
+        beacon.z,
+        cosY * 0.85,
+        sinY * 0.85,
+        cosX,
+        sinX,
+        radius,
+        cx,
+        cy
+      );
+      if (bp.depth > 0.25) {
+        const glow = ctx.createRadialGradient(bp.sx, bp.sy, 0, bp.sx, bp.sy, 10);
+        glow.addColorStop(0, "rgba(186, 230, 253, 0.95)");
+        glow.addColorStop(0.4, "rgba(56, 189, 248, 0.5)");
+        glow.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(bp.sx, bp.sy, 10, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Project all skill points once
+      const projected = BASE_POINTS.map((p) =>
+        projectPoint(p.x, p.y, p.z, cosY, sinY, cosX, sinX, radius, cx, cy)
+      );
+
+      // Glowing constellation lines connecting skills in the same category as the active skill
+      let activeIndex = 0;
+      for (let i = 0; i < allSkillsList.length; i++) {
+        if (allSkillsList[i].id === activeId) {
+          activeIndex = i;
+          break;
+        }
+      }
+      const ap = projected[activeIndex];
+
+      for (let i = 0; i < allSkillsList.length; i++) {
+        const skill = allSkillsList[i];
+        const pt = projected[i];
+        const sameAsActive =
+          i !== activeIndex && skill.category === activeCategory;
+        const inFilter =
+          filterCategory === "All" || skill.category === filterCategory;
+
+        if (sameAsActive && inFilter) {
+          const lineAlpha = 0.22 + ((ap.depth + pt.depth) * 0.5) * 0.42;
+          ctx.beginPath();
+          ctx.moveTo(ap.sx, ap.sy);
+          // Slight curved arc bowing away from center for 3D spherical feel
+          const midX = (ap.sx + pt.sx) * 0.5;
+          const midY = (ap.sy + pt.sy) * 0.5;
+          const ctrlX = cx + (midX - cx) * 1.18;
+          const ctrlY = cy + (midY - cy) * 1.18;
+          ctx.quadraticCurveTo(ctrlX, ctrlY, pt.sx, pt.sy);
+          ctx.strokeStyle = hexToRgba(activeColor, lineAlpha);
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+        }
+      }
+
+      // Crisp specular outer rim
+      const rimGrad = ctx.createLinearGradient(
+        cx - radius,
+        cy - radius,
+        cx + radius,
+        cy + radius
+      );
+      rimGrad.addColorStop(0, "rgba(186, 230, 253, 0.38)");
+      rimGrad.addColorStop(0.45, "rgba(129, 140, 248, 0.14)");
+      rimGrad.addColorStop(1, "rgba(56, 189, 248, 0.28)");
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 0.99, 0, Math.PI * 2);
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Update DOM skill orb nodes (zero React re-renders)
+      for (let i = 0; i < projected.length; i++) {
         const el = nodeRefs.current[i];
         if (!el) continue;
 
-        const p = BASE_POINTS[i];
-        const x1 = p.x * cosY - p.z * sinY;
-        const z1 = p.x * sinY + p.z * cosY;
-        const y2 = p.y * cosX - z1 * sinX;
-        const z2 = p.y * sinX + z1 * cosX;
+        const skill = allSkillsList[i];
+        const pt = projected[i];
+        const matchesFilter =
+          filterCategory === "All" || skill.category === filterCategory;
+        const isActive = skill.id === activeId;
 
-        const depth = (z2 + 1) * 0.5;
-        const perspective = 1.65 / (2.35 - z2 * 0.7);
-        const tx = x1 * radius * perspective;
-        const ty = y2 * radius * perspective;
-        const scale = 0.68 + depth * 0.44;
-        const opacity = 0.24 + depth * 0.76;
+        const scale = isActive
+          ? 0.92 + pt.depth * 0.28
+          : 0.68 + pt.depth * 0.36;
 
-        el.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
+        let opacity = 0.28 + pt.depth * 0.72;
+        if (!matchesFilter) {
+          opacity *= 0.22;
+        } else if (isActive) {
+          opacity = Math.max(0.92, opacity);
+        }
+
+        el.style.transform = `translate3d(${pt.tx.toFixed(1)}px, ${pt.ty.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
         el.style.opacity = opacity.toFixed(3);
-        el.style.zIndex = String(Math.round(depth * 100));
-      }
-
-      for (let k = 0; k < MERIDIAN_OFFSETS.length; k++) {
-        const mEl = meridianRefs.current[k];
-        if (!mEl) continue;
-        const scaleX = Math.max(0.03, Math.abs(Math.cos(angleY + MERIDIAN_OFFSETS[k])));
-        mEl.style.transform = `translate(-50%, -50%) scaleX(${scaleX.toFixed(3)})`;
+        el.style.zIndex = String(isActive ? 200 : Math.round(pt.depth * 100));
       }
     };
 
@@ -119,16 +425,32 @@ export default function SkillsGlobe() {
 
       const state = rotationRef.current;
 
-      if (!state.isDragging) {
+      if (state.targetAngleX !== null && state.targetAngleY !== null) {
+        const dx = state.targetAngleX - state.angleX;
+        const dy = state.targetAngleY - state.angleY;
+        const lerp = 1 - Math.pow(0.86, dt);
+        state.angleX += dx * lerp;
+        state.angleY += dy * lerp;
+        if (Math.abs(dx) < 0.002 && Math.abs(dy) < 0.002) {
+          state.angleX = state.targetAngleX;
+          state.angleY = state.targetAngleY;
+          state.targetAngleX = null;
+          state.targetAngleY = null;
+        }
+      } else if (!state.isDragging) {
         if (Math.abs(state.vx) > 0.0001 || Math.abs(state.vy) > 0.0001) {
           state.angleY += state.vx * dt;
           state.angleX = Math.max(-0.95, Math.min(0.95, state.angleX + state.vy * dt));
           const decay = Math.pow(0.93, dt);
           state.vx *= decay;
           state.vy *= decay;
-        } else if (!state.isHovered && !prefersReducedMotion) {
-          state.angleY += 0.0045 * dt;
+        } else if (!state.isHovered && !uiRef.current.paused && !prefersReducedMotion) {
+          state.angleY += 0.0042 * dt;
         }
+      }
+
+      if (!uiRef.current.paused && !prefersReducedMotion) {
+        state.orbitPhase += 0.011 * dt;
       }
 
       renderFrame();
@@ -148,6 +470,8 @@ export default function SkillsGlobe() {
     state.isPointerDown = true;
     state.isDragging = false;
     state.hasDragged = false;
+    state.targetAngleX = null;
+    state.targetAngleY = null;
     state.startX = e.clientX;
     state.startY = e.clientY;
     state.lastX = e.clientX;
@@ -173,8 +497,8 @@ export default function SkillsGlobe() {
     state.lastX = e.clientX;
     state.lastY = e.clientY;
 
-    const rx = dx * 0.0075;
-    const ry = -dy * 0.0075;
+    const rx = dx * 0.007;
+    const ry = -dy * 0.007;
     state.angleY += rx;
     state.angleX = Math.max(-0.95, Math.min(0.95, state.angleX + ry));
     state.vx = rx;
@@ -186,127 +510,232 @@ export default function SkillsGlobe() {
     rotationRef.current.isDragging = false;
   };
 
+  const handleResetView = () => {
+    rotationRef.current.vx = 0;
+    rotationRef.current.vy = 0;
+    rotationRef.current.targetAngleX = 0.24;
+    rotationRef.current.targetAngleY = 0.3;
+    setSelectedCategory("All");
+    setIsPaused(false);
+  };
+
+  const handleCategoryClick = (cat: string) => {
+    setSelectedCategory(cat);
+    if (cat !== "All") {
+      const firstMatch = allSkillsList.find((s) => s.category === cat);
+      if (firstMatch) setActiveSkill(firstMatch);
+    }
+  };
+
   const ActiveIcon = activeSkill.icon;
+  const filterOptions = ["All", ...skillCategories];
 
   return (
-    <div className="glass-panel rounded-2xl border border-white/10 p-5 sm:p-7 overflow-hidden">
-      {/* Interactive 3D Globe Stage */}
-      <div
-        ref={stageRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
-        onPointerEnter={() => {
-          rotationRef.current.isHovered = true;
-        }}
-        onPointerLeave={() => {
-          rotationRef.current.isHovered = false;
-          rotationRef.current.isPointerDown = false;
-          rotationRef.current.isDragging = false;
-        }}
-        className="relative mx-auto w-full max-w-[440px] aspect-square cursor-grab active:cursor-grabbing select-none touch-none"
-        aria-label="Interactive rotating 3D skills globe. Drag to rotate and select a skill."
-      >
-        {/* Subtle Ambient Core Glow */}
-        <div
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[72%] h-[72%] rounded-full pointer-events-none"
-          style={{
-            background:
-              "radial-gradient(circle at 38% 34%, rgba(99,102,241,0.18), rgba(56,189,248,0.08) 48%, transparent 74%)",
-          }}
-        />
+    <div className="relative rounded-3xl border border-white/10 bg-gradient-to-br from-slate-900/75 via-slate-950/85 to-[#080c18]/90 backdrop-blur-xl shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)] overflow-hidden">
+      {/* Subtle Top Gradient Accent Hairline */}
+      <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent pointer-events-none" />
 
-        {/* Wireframe Globe Shell */}
-        <div
-          ref={sphereShellRef}
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10 pointer-events-none"
-          style={{
-            width: "310px",
-            height: "310px",
-            boxShadow:
-              "inset 0 0 40px rgba(99, 102, 241, 0.08), 0 0 50px rgba(56, 189, 248, 0.06)",
-          }}
-        >
-          {/* Latitude Rings */}
-          <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[34%] rounded-full border border-white/[0.07]" />
-          <div className="absolute left-[10%] right-[10%] top-[22%] h-[18%] rounded-full border border-white/[0.05]" />
-          <div className="absolute left-[10%] right-[10%] bottom-[22%] h-[18%] rounded-full border border-white/[0.05]" />
-
-          {/* Rotating Longitude Meridians */}
-          {MERIDIAN_OFFSETS.map((_, k) => (
-            <div
-              key={k}
-              ref={(el) => {
-                meridianRefs.current[k] = el;
-              }}
-              className="absolute left-1/2 top-1/2 w-full h-full rounded-full border border-indigo-300/[0.11] will-change-transform"
-              style={{ transform: "translate(-50%, -50%) scaleX(1)" }}
+      <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-6 p-5 sm:p-7">
+        {/* Left: 3D Globe Stage */}
+        <div className="lg:col-span-7 flex flex-col items-center">
+          <div
+            ref={stageRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+            onPointerEnter={() => {
+              rotationRef.current.isHovered = true;
+            }}
+            onPointerLeave={() => {
+              rotationRef.current.isHovered = false;
+              rotationRef.current.isPointerDown = false;
+              rotationRef.current.isDragging = false;
+            }}
+            className="relative w-full max-w-[460px] aspect-square cursor-grab active:cursor-grabbing select-none touch-none"
+            aria-label="Interactive rotating 3D skills globe. Drag to spin and select a skill."
+          >
+            {/* High-DPI 3D Canvas Lattice, Orbital Ring & Constellation Links */}
+            <canvas
+              ref={canvasRef}
+              className="absolute inset-0 w-full h-full pointer-events-none"
             />
-          ))}
+
+            {/* Orbiting Compact Icon Orbs */}
+            {allSkillsList.map((skill, idx) => {
+              const Icon = skill.icon;
+              const isSelected = activeSkill.id === skill.id;
+              const label = SHORT_LABELS[skill.id] || skill.name;
+
+              return (
+                <button
+                  key={skill.id}
+                  type="button"
+                  ref={(el) => {
+                    nodeRefs.current[idx] = el;
+                  }}
+                  onClick={() => {
+                    if (rotationRef.current.hasDragged) return;
+                    setActiveSkill(skill);
+                  }}
+                  onMouseEnter={() => setActiveSkill(skill)}
+                  onFocus={() => setActiveSkill(skill)}
+                  aria-label={`${skill.name} (${skill.category})`}
+                  aria-pressed={isSelected}
+                  style={{
+                    transform: "translate3d(0, 0, 0) translate(-50%, -50%) scale(1)",
+                  }}
+                  className="absolute left-1/2 top-1/2 flex flex-col items-center gap-1 cursor-pointer group focus:outline-none will-change-transform"
+                >
+                  <span
+                    style={{
+                      borderColor: isSelected
+                        ? skill.brandColor
+                        : "rgba(255, 255, 255, 0.16)",
+                      boxShadow: isSelected
+                        ? `0 0 22px ${skill.glowColor}, inset 0 0 10px ${skill.glowColor}`
+                        : "0 4px 12px rgba(0, 0, 0, 0.45)",
+                      backgroundColor: isSelected
+                        ? "rgba(15, 23, 42, 0.96)"
+                        : "rgba(10, 14, 26, 0.88)",
+                    }}
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border flex items-center justify-center transition-colors group-hover:border-white/50"
+                  >
+                    <Icon className="w-[18px] h-[18px] sm:w-5 sm:h-5" size={20} />
+                  </span>
+
+                  <span
+                    style={{
+                      borderColor: isSelected
+                        ? hexToRgba(skill.brandColor, 0.65)
+                        : "rgba(255, 255, 255, 0.08)",
+                    }}
+                    className={`px-1.5 py-[1px] rounded-md border text-[9.5px] sm:text-[10px] font-medium leading-tight whitespace-nowrap backdrop-blur-md transition-colors ${
+                      isSelected
+                        ? "bg-slate-900/95 text-white"
+                        : "bg-slate-950/75 text-zinc-300 group-hover:text-white"
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Minimal Playback Controls Under Globe */}
+          <div className="mt-2 flex items-center gap-2 text-[11px] font-mono text-zinc-400">
+            <button
+              type="button"
+              onClick={() => setIsPaused((p) => !p)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+              aria-label={isPaused ? "Resume rotation" : "Pause rotation"}
+            >
+              {isPaused ? (
+                <>
+                  <Play className="w-3 h-3 text-emerald-400" />
+                  <span>Play</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="w-3 h-3 text-cyan-400" />
+                  <span>Pause</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetView}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+              aria-label="Reset globe view"
+            >
+              <RotateCcw className="w-3 h-3 text-indigo-400" />
+              <span>Reset</span>
+            </button>
+
+            <span className="hidden sm:inline text-zinc-500 pl-1">Drag to spin</span>
+          </div>
         </div>
 
-        {/* Orbiting Skill Nodes */}
-        {allSkillsList.map((skill, idx) => {
-          const Icon = skill.icon;
-          const isSelected = activeSkill.id === skill.id;
-          return (
-            <button
-              key={skill.id}
-              type="button"
-              ref={(el) => {
-                nodeRefs.current[idx] = el;
-              }}
-              onClick={() => {
-                if (rotationRef.current.hasDragged) return;
-                setActiveSkill(skill);
-              }}
-              onMouseEnter={() => setActiveSkill(skill)}
-              onFocus={() => setActiveSkill(skill)}
-              aria-label={`${skill.name} (${skill.category})`}
-              aria-pressed={isSelected}
-              style={{
-                borderColor: isSelected ? skill.brandColor : "rgba(255, 255, 255, 0.14)",
-                boxShadow: isSelected ? `0 0 18px ${skill.glowColor}` : undefined,
-                transform: "translate3d(0, 0, 0) translate(-50%, -50%) scale(1)",
-              }}
-              className="absolute left-1/2 top-1/2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950/90 border text-[11px] sm:text-xs font-medium text-zinc-100 whitespace-nowrap hover:text-white cursor-pointer transition-colors will-change-transform"
-            >
-              <Icon className="w-3.5 h-3.5 flex-shrink-0" size={14} />
-              <span>{skill.name}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Selected Skill Compact Summary */}
-      <div className="mt-4 pt-4 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start sm:items-center gap-3 min-w-0">
-          <div
-            className="w-9 h-9 rounded-xl bg-white/[0.04] border flex items-center justify-center flex-shrink-0"
-            style={{
-              borderColor: `${activeSkill.brandColor}66`,
-              boxShadow: `0 0 14px ${activeSkill.glowColor}`,
-            }}
-          >
-            <ActiveIcon className="w-5 h-5" size={20} />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-semibold text-white">{activeSkill.name}</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-zinc-300">
-                {activeSkill.category}
-              </span>
+        {/* Right: Focused Skill Details & Category Highlight */}
+        <div className="lg:col-span-5 flex flex-col gap-4">
+          {/* Category Highlight Selector */}
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mb-2">
+              Highlight Orbit
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {filterOptions.map((cat) => {
+                const isCatActive = selectedCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => handleCategoryClick(cat)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
+                      isCatActive
+                        ? "bg-gradient-to-r from-indigo-500/25 to-cyan-500/20 text-white border-cyan-400/50 shadow-[0_0_12px_rgba(56,189,248,0.2)]"
+                        : "bg-white/[0.03] text-zinc-400 border-white/10 hover:text-white hover:border-white/20"
+                    }`}
+                  >
+                    {CATEGORY_SHORT[cat] || cat}
+                  </button>
+                );
+              })}
             </div>
-            <p className="text-xs text-zinc-400 mt-0.5 truncate sm:whitespace-normal">
+          </div>
+
+          {/* Active Skill Card */}
+          <div
+            style={{
+              borderColor: hexToRgba(activeSkill.brandColor, 0.45),
+              boxShadow: `0 0 32px -12px ${activeSkill.glowColor}`,
+            }}
+            className="rounded-2xl border bg-slate-950/75 p-5 space-y-4 transition-all"
+          >
+            <div className="flex items-center gap-3.5">
+              <div
+                style={{
+                  borderColor: hexToRgba(activeSkill.brandColor, 0.65),
+                  boxShadow: `0 0 20px ${activeSkill.glowColor}`,
+                }}
+                className="w-12 h-12 rounded-2xl bg-slate-900 border flex items-center justify-center flex-shrink-0"
+              >
+                <ActiveIcon className="w-6 h-6" size={24} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold text-white leading-tight">
+                  {activeSkill.name}
+                </h3>
+                <p className="text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
+                  {activeSkill.category}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
               {activeSkill.description}
             </p>
-          </div>
-        </div>
 
-        <span className="text-[10px] font-mono text-zinc-500 flex-shrink-0">
-          Drag to rotate • Click to inspect
-        </span>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {activeSkill.tags.slice(0, 4).map((tag) => (
+                <span
+                  key={tag}
+                  style={{ borderColor: hexToRgba(activeSkill.brandColor, 0.3) }}
+                  className="text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] text-zinc-300 border"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-[11px] text-zinc-500">
+            Active links connect <span className="text-zinc-300">{activeSkill.name}</span> to related skills in{" "}
+            <span className="text-zinc-300">{CATEGORY_SHORT[activeSkill.category] || activeSkill.category}</span>.
+          </p>
+        </div>
       </div>
     </div>
   );
