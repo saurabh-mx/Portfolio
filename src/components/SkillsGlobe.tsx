@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, FolderGit2, Pause, Play, RotateCcw } from "lucide-react";
+import { ExternalLink, FolderGit2, RotateCcw } from "lucide-react";
 import { GithubIcon } from "@/components/SocialIcons";
 import { portfolioData, Project } from "@/data/portfolio-data";
 import { allSkillsList, skillCategories, SkillItem } from "@/data/skills-data";
@@ -162,6 +162,28 @@ const CATEGORY_SHORT: Record<string, string> = {
 const LATITUDES = [-60, -30, 0, 30, 60].map((d) => (d * Math.PI) / 180);
 const LONGITUDES = [0, 30, 60, 90, 120, 150].map((d) => (d * Math.PI) / 180);
 
+// Deterministic Fibonacci surface dot matrix for a high-tech geodesic globe look
+const SURFACE_DOTS: SpherePoint[] = Array.from({ length: 190 }, (_, i) => {
+  const n = 190;
+  const y = 1 - ((i + 0.5) / n) * 2;
+  const r = Math.sqrt(Math.max(0, 1 - y * y));
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const theta = goldenAngle * i;
+  return {
+    x: Math.cos(theta) * r * 0.985,
+    y: y * 0.985,
+    z: Math.sin(theta) * r * 0.985,
+  };
+});
+
+// Subtle deterministic ambient stars around the globe
+const AMBIENT_STARS = Array.from({ length: 28 }, (_, i) => ({
+  x: ((i * 73 + 19) % 100) / 100,
+  y: ((i * 41 + 37) % 100) / 100,
+  r: 0.65 + (i % 3) * 0.4,
+  phase: (i * 1.43) % (Math.PI * 2),
+}));
+
 function projectPoint(
   x: number,
   y: number,
@@ -205,14 +227,12 @@ export default function SkillsGlobe() {
 
   const [activeSkill, setActiveSkill] = useState<SkillItem>(allSkillsList[0]);
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
-  const [isPaused, setIsPaused] = useState<boolean>(false);
 
   const uiRef = useRef({
     activeId: allSkillsList[0].id,
     activeCategory: allSkillsList[0].category as string,
     activeColor: allSkillsList[0].brandColor,
     filterCategory: "All",
-    paused: false,
   });
 
   useEffect(() => {
@@ -224,10 +244,6 @@ export default function SkillsGlobe() {
   useEffect(() => {
     uiRef.current.filterCategory = selectedCategory;
   }, [selectedCategory]);
-
-  useEffect(() => {
-    uiRef.current.paused = isPaused;
-  }, [isPaused]);
 
   const rotationRef = useRef({
     angleX: 0.24,
@@ -320,35 +336,56 @@ export default function SkillsGlobe() {
 
       ctx.clearRect(0, 0, size, size);
 
-      // Soft outer atmospheric halo
-      const haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.7, cx, cy, radius * 1.24);
-      haloGrad.addColorStop(0, "rgba(99, 102, 241, 0.14)");
-      haloGrad.addColorStop(0.55, "rgba(56, 189, 248, 0.06)");
+      // Twinkling ambient background dust
+      for (const star of AMBIENT_STARS) {
+        const twinkle = 0.1 + 0.16 * (0.5 + 0.5 * Math.sin(orbitPhase * 2.2 + star.phase));
+        ctx.fillStyle = `rgba(226, 232, 240, ${twinkle.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(star.x * size, star.y * size, star.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Outer aurora atmospheric halo (indigo -> cyan -> violet)
+      const haloGrad = ctx.createRadialGradient(cx, cy, radius * 0.65, cx, cy, radius * 1.24);
+      haloGrad.addColorStop(0, "rgba(99, 102, 241, 0.2)");
+      haloGrad.addColorStop(0.45, "rgba(56, 189, 248, 0.1)");
+      haloGrad.addColorStop(0.75, "rgba(168, 85, 247, 0.04)");
       haloGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = haloGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 1.24, 0, Math.PI * 2);
       ctx.fill();
 
-      // Deep glassy sphere body
+      // Deep glossy sphere body with subtle top-left studio lighting
       const sphereGrad = ctx.createRadialGradient(
-        cx - radius * 0.34,
-        cy - radius * 0.36,
-        radius * 0.08,
+        cx - radius * 0.36,
+        cy - radius * 0.38,
+        radius * 0.06,
         cx,
         cy,
         radius * 1.02
       );
-      sphereGrad.addColorStop(0, "rgba(99, 102, 241, 0.18)");
-      sphereGrad.addColorStop(0.45, "rgba(15, 23, 42, 0.56)");
-      sphereGrad.addColorStop(0.85, "rgba(9, 13, 24, 0.78)");
-      sphereGrad.addColorStop(1, "rgba(56, 189, 248, 0.2)");
+      sphereGrad.addColorStop(0, "rgba(129, 140, 248, 0.26)");
+      sphereGrad.addColorStop(0.32, "rgba(30, 41, 82, 0.42)");
+      sphereGrad.addColorStop(0.72, "rgba(9, 13, 24, 0.8)");
+      sphereGrad.addColorStop(0.95, "rgba(56, 189, 248, 0.18)");
+      sphereGrad.addColorStop(1, "rgba(168, 85, 247, 0.24)");
       ctx.fillStyle = sphereGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 0.99, 0, Math.PI * 2);
       ctx.fill();
 
-      // Crisp 3D latitude parallels (equator brighter)
+      // Soft inner core energy glow (subtle depth inside the globe)
+      const innerGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 0.56);
+      innerGlow.addColorStop(0, hexToRgba(activeColor, 0.11));
+      innerGlow.addColorStop(0.55, "rgba(56, 189, 248, 0.04)");
+      innerGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = innerGlow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp 3D latitude parallels (equator highlighted)
       for (const lat of LATITUDES) {
         const yVal = Math.sin(lat);
         const rVal = Math.cos(lat);
@@ -362,9 +399,9 @@ export default function SkillsGlobe() {
           radius,
           cx,
           cy,
-          isEquator ? "rgba(125, 211, 252, 0.22)" : "rgba(148, 163, 184, 0.1)",
-          isEquator ? "rgba(99, 102, 241, 0.09)" : "rgba(148, 163, 184, 0.04)",
-          isEquator ? 1.15 : 0.75,
+          isEquator ? "rgba(56, 189, 248, 0.34)" : "rgba(148, 163, 184, 0.12)",
+          isEquator ? "rgba(99, 102, 241, 0.11)" : "rgba(148, 163, 184, 0.04)",
+          isEquator ? 1.2 : 0.7,
           56
         );
       }
@@ -385,67 +422,106 @@ export default function SkillsGlobe() {
           radius,
           cx,
           cy,
-          "rgba(129, 140, 248, 0.12)",
+          "rgba(129, 140, 248, 0.16)",
           "rgba(129, 140, 248, 0.04)",
-          0.75,
+          0.7,
           56
         );
       }
 
-      // Subtle tilted satellite orbital ring with moving beacon
-      const tilt = 0.42;
-      const cosT = Math.cos(tilt);
-      const sinT = Math.sin(tilt);
-      const orbitScale = 1.14;
-      const orbitSample = (t: number): SpherePoint => {
-        const x = Math.cos(t) * orbitScale;
-        const y0 = 0;
-        const z0 = Math.sin(t) * orbitScale;
-        return {
-          x: x * cosT - y0 * sinT,
-          y: x * sinT + y0 * cosT,
-          z: z0,
-        };
-      };
-      drawRing3D(
-        orbitSample,
-        cosY * 0.85,
-        sinY * 0.85,
-        cosX,
-        sinX,
-        radius,
-        cx,
-        cy,
-        "rgba(56, 189, 248, 0.34)",
-        "rgba(99, 102, 241, 0.1)",
-        1,
-        72
-      );
-
-      // Orbiting beacon dot
-      const beacon = orbitSample(orbitPhase);
-      const bp = projectPoint(
-        beacon.x,
-        beacon.y,
-        beacon.z,
-        cosY * 0.85,
-        sinY * 0.85,
-        cosX,
-        sinX,
-        radius,
-        cx,
-        cy
-      );
-      if (bp.depth > 0.25) {
-        const glow = ctx.createRadialGradient(bp.sx, bp.sy, 0, bp.sx, bp.sy, 10);
-        glow.addColorStop(0, "rgba(186, 230, 253, 0.95)");
-        glow.addColorStop(0.4, "rgba(56, 189, 248, 0.5)");
-        glow.addColorStop(1, "rgba(56, 189, 248, 0)");
-        ctx.fillStyle = glow;
+      // High-tech dotted geodesic surface mesh (GitHub/Stripe globe aesthetic)
+      for (const dot of SURFACE_DOTS) {
+        const dp = projectPoint(dot.x, dot.y, dot.z, cosY, sinY, cosX, sinX, radius, cx, cy);
+        const dotAlpha = dp.z2 >= 0 ? 0.16 + dp.depth * 0.34 : 0.04 + dp.depth * 0.08;
+        const dotSize = dp.z2 >= 0 ? 0.85 + dp.depth * 0.75 : 0.65;
+        ctx.fillStyle =
+          dp.z2 >= 0
+            ? `rgba(125, 211, 252, ${dotAlpha.toFixed(3)})`
+            : `rgba(129, 140, 248, ${dotAlpha.toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(bp.sx, bp.sy, 10, 0, Math.PI * 2);
+        ctx.arc(dp.sx, dp.sy, dotSize, 0, Math.PI * 2);
         ctx.fill();
       }
+
+      // Pole beacons (North & South glowing pins)
+      for (const poleY of [-1, 1]) {
+        const pp = projectPoint(0, poleY, 0, cosY, sinY, cosX, sinX, radius, cx, cy);
+        const pGlow = ctx.createRadialGradient(pp.sx, pp.sy, 0, pp.sx, pp.sy, 8);
+        pGlow.addColorStop(0, "rgba(186, 230, 253, 0.7)");
+        pGlow.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = pGlow;
+        ctx.beginPath();
+        ctx.arc(pp.sx, pp.sy, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Dual counter-tilted satellite orbital rings with glowing comet beacons
+      const drawSatelliteRing = (
+        tilt: number,
+        orbitScale: number,
+        yawFactor: number,
+        phase: number,
+        frontColor: string,
+        backColor: string,
+        cometRgb: string
+      ) => {
+        const cosT = Math.cos(tilt);
+        const sinT = Math.sin(tilt);
+        const sample = (t: number): SpherePoint => {
+          const x = Math.cos(t) * orbitScale;
+          const z0 = Math.sin(t) * orbitScale;
+          return { x: x * cosT, y: x * sinT, z: z0 };
+        };
+        const rCosY = Math.cos(angleY * yawFactor);
+        const rSinY = Math.sin(angleY * yawFactor);
+
+        drawRing3D(sample, rCosY, rSinY, cosX, sinX, radius, cx, cy, frontColor, backColor, 1.05, 72);
+
+        // Trailing comet tail
+        for (let s = 1; s <= 10; s++) {
+          const tp = sample(phase - s * 0.065);
+          const p = projectPoint(tp.x, tp.y, tp.z, rCosY, rSinY, cosX, sinX, radius, cx, cy);
+          if (p.depth < 0.22) continue;
+          const alpha = (1 - s / 11) * 0.55;
+          ctx.fillStyle = `rgba(${cometRgb}, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 2.4 * (1 - s / 14), 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Comet head glow
+        const head = sample(phase);
+        const bp = projectPoint(head.x, head.y, head.z, rCosY, rSinY, cosX, sinX, radius, cx, cy);
+        if (bp.depth > 0.22) {
+          const glow = ctx.createRadialGradient(bp.sx, bp.sy, 0, bp.sx, bp.sy, 11);
+          glow.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+          glow.addColorStop(0.35, `rgba(${cometRgb}, 0.65)`);
+          glow.addColorStop(1, `rgba(${cometRgb}, 0)`);
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(bp.sx, bp.sy, 11, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+
+      drawSatelliteRing(
+        0.42,
+        1.13,
+        0.85,
+        orbitPhase,
+        "rgba(56, 189, 248, 0.42)",
+        "rgba(99, 102, 241, 0.1)",
+        "56, 189, 248"
+      );
+      drawSatelliteRing(
+        -0.56,
+        1.07,
+        -0.65,
+        -orbitPhase * 0.78 + 2.1,
+        "rgba(192, 132, 252, 0.34)",
+        "rgba(168, 85, 247, 0.08)",
+        "192, 132, 252"
+      );
 
       // Project all skill points once
       const projected = BASE_POINTS.map((p) =>
@@ -471,35 +547,58 @@ export default function SkillsGlobe() {
           filterCategory === "All" || skill.category === filterCategory;
 
         if (sameAsActive && inFilter) {
-          const lineAlpha = 0.22 + ((ap.depth + pt.depth) * 0.5) * 0.42;
+          const lineAlpha = 0.28 + ((ap.depth + pt.depth) * 0.5) * 0.48;
           ctx.beginPath();
           ctx.moveTo(ap.sx, ap.sy);
-          // Slight curved arc bowing away from center for 3D spherical feel
           const midX = (ap.sx + pt.sx) * 0.5;
           const midY = (ap.sy + pt.sy) * 0.5;
-          const ctrlX = cx + (midX - cx) * 1.18;
-          const ctrlY = cy + (midY - cy) * 1.18;
+          const ctrlX = cx + (midX - cx) * 1.22;
+          const ctrlY = cy + (midY - cy) * 1.22;
           ctx.quadraticCurveTo(ctrlX, ctrlY, pt.sx, pt.sy);
-          ctx.strokeStyle = hexToRgba(activeColor, lineAlpha);
-          ctx.lineWidth = 1.25;
+          const arcGrad = ctx.createLinearGradient(ap.sx, ap.sy, pt.sx, pt.sy);
+          arcGrad.addColorStop(0, hexToRgba(activeColor, lineAlpha));
+          arcGrad.addColorStop(1, hexToRgba(skill.brandColor, lineAlpha * 0.8));
+          ctx.strokeStyle = arcGrad;
+          ctx.lineWidth = 1.5;
           ctx.stroke();
+
+          // Subtle glowing anchor pulse at peer endpoint
+          const peerGlow = ctx.createRadialGradient(pt.sx, pt.sy, 0, pt.sx, pt.sy, 22);
+          peerGlow.addColorStop(0, hexToRgba(skill.brandColor, 0.22));
+          peerGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = peerGlow;
+          ctx.beginPath();
+          ctx.arc(pt.sx, pt.sy, 22, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
 
-      // Crisp specular outer rim
+      // Soft pulsing energy aura directly beneath the active skill orb
+      const pulse = 1 + 0.14 * Math.sin(orbitPhase * 3.5);
+      const activeGlow = ctx.createRadialGradient(ap.sx, ap.sy, 0, ap.sx, ap.sy, 38 * pulse);
+      activeGlow.addColorStop(0, hexToRgba(activeColor, 0.36));
+      activeGlow.addColorStop(0.5, hexToRgba(activeColor, 0.12));
+      activeGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = activeGlow;
+      ctx.beginPath();
+      ctx.arc(ap.sx, ap.sy, 38 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp 3-stop Fresnel outer rim + top-left specular crescent
       const rimGrad = ctx.createLinearGradient(
         cx - radius,
         cy - radius,
         cx + radius,
         cy + radius
       );
-      rimGrad.addColorStop(0, "rgba(186, 230, 253, 0.38)");
-      rimGrad.addColorStop(0.45, "rgba(129, 140, 248, 0.14)");
-      rimGrad.addColorStop(1, "rgba(56, 189, 248, 0.28)");
+      rimGrad.addColorStop(0, "rgba(186, 230, 253, 0.5)");
+      rimGrad.addColorStop(0.45, "rgba(129, 140, 248, 0.18)");
+      rimGrad.addColorStop(0.75, "rgba(168, 85, 247, 0.28)");
+      rimGrad.addColorStop(1, "rgba(56, 189, 248, 0.42)");
       ctx.beginPath();
       ctx.arc(cx, cy, radius * 0.99, 0, Math.PI * 2);
       ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
 
       // Update DOM skill orb nodes (zero React re-renders)
@@ -560,12 +659,12 @@ export default function SkillsGlobe() {
           const decay = Math.pow(0.93, dt);
           state.vx *= decay;
           state.vy *= decay;
-        } else if (!state.isHovered && !uiRef.current.paused && !prefersReducedMotion) {
+        } else if (!state.isHovered && !prefersReducedMotion) {
           state.angleY += 0.0042 * dt;
         }
       }
 
-      if (!uiRef.current.paused && !prefersReducedMotion) {
+      if (!prefersReducedMotion) {
         state.orbitPhase += 0.011 * dt;
       }
 
@@ -632,7 +731,6 @@ export default function SkillsGlobe() {
     rotationRef.current.targetAngleX = 0.24;
     rotationRef.current.targetAngleY = 0.3;
     setSelectedCategory("All");
-    setIsPaused(false);
   };
 
   const handleCategoryClick = (cat: string) => {
@@ -745,38 +843,19 @@ export default function SkillsGlobe() {
             })}
           </div>
 
-          {/* Minimal Playback Controls Under Globe */}
-          <div className="mt-2 flex items-center gap-2 text-[11px] font-mono text-zinc-400">
-            <button
-              type="button"
-              onClick={() => setIsPaused((p) => !p)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition-colors cursor-pointer"
-              aria-label={isPaused ? "Resume rotation" : "Pause rotation"}
-            >
-              {isPaused ? (
-                <>
-                  <Play className="w-3 h-3 text-emerald-400" />
-                  <span>Play</span>
-                </>
-              ) : (
-                <>
-                  <Pause className="w-3 h-3 text-cyan-400" />
-                  <span>Pause</span>
-                </>
-              )}
-            </button>
-
+          {/* Minimal Controls Under Globe */}
+          <div className="mt-2 flex items-center gap-2.5 text-[11px] font-mono text-zinc-400">
             <button
               type="button"
               onClick={handleResetView}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition-colors cursor-pointer"
               aria-label="Reset globe view"
             >
-              <RotateCcw className="w-3 h-3 text-indigo-400" />
+              <RotateCcw className="w-3 h-3 text-cyan-400" />
               <span>Reset</span>
             </button>
 
-            <span className="hidden sm:inline text-zinc-500 pl-1">Drag to spin</span>
+            <span className="text-zinc-500">Drag to spin</span>
           </div>
         </div>
 
